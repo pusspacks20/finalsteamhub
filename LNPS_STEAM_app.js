@@ -875,12 +875,14 @@ function buildCardElement(item, isFocusCard) {
 renderSubSelect();
 renderInFocusBanner();
 setInterval(() => document.querySelectorAll('[class*="star"], [class*="rate"], [id*="star"], [id*="rate"], button, span').forEach(el => { if (el.children.length === 0 && /^[?\s]+$/.test(el.textContent) && el.textContent.includes('?')) el.textContent = el.textContent.replace(/\?/g, '\u2605'); }), 500);
-window.addEventListener('DOMContentLoaded', () => {
-  setInterval(() => {
-    document.querySelectorAll('.stars, .star, [class*="rate"], [class*="star"]').forEach(el => {
-      el.innerHTML = el.innerHTML.replace(/[\uFFFD?]/g, '\u2605');
-    });
-    document.body.innerHTML = document.body.innerHTML.replace(/F\uFFFDYear/g, 'F\u2013Year').replace(/Year (\d)\uFFFD(\d)/g, 'Year $1\u2013$2');
-  }, 400);
-});
+setInterval(() => {
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = w.nextNode())) {
+    if (/^[?\uFFFD\s]+$/.test(n.nodeValue) && /[?\uFFFD]/.test(n.nodeValue)) {
+      n.nodeValue = n.nodeValue.replace(/[?\uFFFD]/g, '\u2605');
+    }
+  }
+}, 300);
+
 
