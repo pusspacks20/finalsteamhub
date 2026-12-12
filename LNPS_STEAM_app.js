@@ -874,4 +874,4 @@ function buildCardElement(item, isFocusCard) {
 
 renderSubSelect();
 renderInFocusBanner();
-renderCards();
+setInterval(() => document.querySelectorAll('*').forEach(el => { if (el.children.length === 0 && el.textContent.trim() === '?') el.textContent = '\u2605'; }), 500);
