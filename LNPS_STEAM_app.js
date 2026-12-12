@@ -874,4 +874,5 @@ function buildCardElement(item, isFocusCard) {
 
 renderSubSelect();
 renderInFocusBanner();
-setInterval(() => document.querySelectorAll('*').forEach(el => { if (el.children.length === 0 && el.textContent.trim() === '?') el.textContent = '\u2605'; }), 500);
+setInterval(() => document.querySelectorAll('[class*="star"], [class*="rate"], [id*="star"], [id*="rate"], button, span').forEach(el => { if (el.children.length === 0 && /^[?\s]+$/.test(el.textContent) && el.textContent.includes('?')) el.textContent = el.textContent.replace(/\?/g, '\u2605'); }), 500);
+
