@@ -1,0 +1,9 @@
+{
+  "name": "lnps-steam-hub",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "echo \"Static site — no build step required\" && exit 0",
+    "dev": "echo \"Static site — open index.html directly\" && exit 0"
+  }
+}
