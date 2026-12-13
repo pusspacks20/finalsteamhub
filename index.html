@@ -2328,10 +2328,37 @@ const resources = [
 
 
 // ==========================================
-// ===== GOOGLE APPS SCRIPT CLOUD SYNC URL
-// Paste your deployed Apps Script Web App URL below (https://script.google.com/macros/s/.../exec)
+// ===== SUPABASE SHARED STATE SYNC =====
+// Live cloud storage for InFocus lessons + cross-device star ratings.
 // ==========================================
-const CLOUD_SYNC_URL = 'https://script.google.com/macros/s/AKfycbyafWgzbGllnOp3nLjo7JXSrdvZI1IesaxtA9bkbyUhUKPR7R88009xUryFjG1jYb8XXw/exec';
+const SUPABASE_URL = 'https://ikbjgukfyjaaxhdnpldx.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlrYmpndWtmeWphYXhoZG5wbGR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxNTE5OTQsImV4cCI6MjExMjcyNzk5NH0.vhS1AxnacYE1PLnKdzSGdz9rOEGptUxBFTfJILSVFIs';
+const SUPABASE_STATE_ENDPOINT = `${SUPABASE_URL}/rest/v1/app_state`;
+
+function supabaseReadHeaders() {
+  return {
+    apikey: SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+  };
+}
+
+async function fetchSharedState(key) {
+  const url = `${SUPABASE_STATE_ENDPOINT}?key=eq.${encodeURIComponent(key)}&select=value`;
+  const res = await fetch(url, { headers: supabaseReadHeaders(), cache: 'no-store' });
+  if (!res.ok) throw new Error('Cloud read failed (' + res.status + ')');
+  const rows = await res.json();
+  return (rows && rows[0] && rows[0].value !== undefined) ? rows[0].value : null;
+}
+
+async function writeSharedState(key, value) {
+  const res = await fetch(SUPABASE_STATE_ENDPOINT, {
+    method: 'POST',
+    headers: Object.assign({ 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }, supabaseReadHeaders()),
+    body: JSON.stringify([{ key: key, value: value }])
+  });
+  if (!res.ok) throw new Error('Cloud write failed (' + res.status + ')');
+  return true;
+}
 
 // ==========================================
 // ===== INFOCUS LESSON MODE (Cloud + URL + Local)
@@ -2381,28 +2408,21 @@ async function syncCloudInFocus() {
     setInFocusSyncStatus('✅ Loaded from Lesson Link', true);
     return;
   }
-  if (!CLOUD_SYNC_URL) {
-    setInFocusSyncStatus('⚠️ Local only — add Apps Script URL to live-sync', false);
-    return;
-  }
   try {
-    const res = await fetch(`${CLOUD_SYNC_URL}?key=${SHARED_INFOCUS_KEY}&t=${Date.now()}`, { cache: 'no-store' });
-    if (res.ok) {
-      const cloudIF = await res.json();
-      if (cloudIF && Array.isArray(cloudIF.items)) {
-        if (JSON.stringify(cloudIF) !== JSON.stringify(inFocusConfig)) {
-          inFocusConfig = cloudIF;
-          localStorage.setItem('dt_steam_infocus_v1', JSON.stringify(inFocusConfig));
-          renderInFocusBanner();
-          renderCards();
-        }
-        setInFocusSyncStatus('☁️ Live-Synced', true);
+    const cloudIF = await fetchSharedState(SHARED_INFOCUS_KEY);
+    if (cloudIF && Array.isArray(cloudIF.items)) {
+      if (JSON.stringify(cloudIF) !== JSON.stringify(inFocusConfig)) {
+        inFocusConfig = cloudIF;
+        localStorage.setItem('dt_steam_infocus_v1', JSON.stringify(inFocusConfig));
+        renderInFocusBanner();
+        renderCards();
       }
+      setInFocusSyncStatus('☁️ Live-Synced', true);
     } else {
-      setInFocusSyncStatus('❌ Sync failed — check Apps Script access', false);
+      setInFocusSyncStatus('💾 Local lesson — not yet in cloud', false);
     }
   } catch (e) {
-    setInFocusSyncStatus('⚠️ Network blocked — use Copy Lesson Link', false);
+    setInFocusSyncStatus('⚠️ Offline — showing saved lesson', false);
   }
 }
 syncCloudInFocus();
@@ -2519,24 +2539,12 @@ function renderInFocusActiveList() {
 
 async function persistInFocus() {
   try { localStorage.setItem('dt_steam_infocus_v1', JSON.stringify(inFocusConfig)); } catch (e) {}
-  if (!CLOUD_SYNC_URL) {
-    setInFocusSyncStatus('💾 Saved locally — add Apps Script URL to live-sync', false);
-    return;
-  }
-  setInFocusSyncStatus('🔄 Syncing to published site...', true);
+  setInFocusSyncStatus('🔄 Syncing lesson to all devices...', true);
   try {
-    const res = await fetch(`${CLOUD_SYNC_URL}?key=${SHARED_INFOCUS_KEY}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(inFocusConfig)
-    });
-    if (res.ok) {
-      setInFocusSyncStatus('✅ Live-Synced to Published Site', true);
-    } else {
-      setInFocusSyncStatus('❌ Sync failed — set Apps Script access to Anyone', false);
-    }
+    await writeSharedState(SHARED_INFOCUS_KEY, inFocusConfig);
+    setInFocusSyncStatus('✅ Live on every device', true);
   } catch (e) {
-    setInFocusSyncStatus('⚠️ Network blocked — use Copy Lesson Link', false);
+    setInFocusSyncStatus('⚠️ Saved on this device — will sync when online', false);
   }
 }
 
@@ -2635,11 +2643,8 @@ try {
 // 2. Fetch shared cross-device ratings from public cloud store (kvdb.io / free CORS KV)
 async function syncCloudRatings() {
   try {
-    if (!CLOUD_SYNC_URL) return;
-    const res = await fetch(`${CLOUD_SYNC_URL}?key=${SHARED_KV_KEY}&t=${Date.now()}`, { cache: 'no-store' });
-    if (res.ok) {
-      const cloudData = await res.json();
-      if (cloudData && typeof cloudData === 'object') {
+    const cloudData = await fetchSharedState(SHARED_KV_KEY);
+    if (cloudData && typeof cloudData === 'object') {
         // Merge cloud data with local data (taking highest accumulated counts)
         Object.keys(cloudData).forEach(k => {
           if (!voteBank[k] || cloudData[k].count > voteBank[k].count) {
@@ -2649,7 +2654,6 @@ async function syncCloudRatings() {
         localStorage.setItem('dt_steam_votes_v3', JSON.stringify(voteBank));
         renderCards();
       }
-    }
   } catch (err) {
     // Falls back gracefully to local storage
   }
@@ -2756,14 +2760,8 @@ async function rateItem(e, id, stars) {
   recentVoteId = id;
   try {
     localStorage.setItem('dt_steam_votes_v3', JSON.stringify(voteBank));
-    // Push update to Apps Script cloud store so ratings accumulate across all student devices
-    if (CLOUD_SYNC_URL) {
-      fetch(`${CLOUD_SYNC_URL}?key=${SHARED_KV_KEY}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(voteBank)
-      }).catch(() => {});
-    }
+    // Push update to shared cloud store so ratings accumulate across all student devices
+    writeSharedState(SHARED_KV_KEY, voteBank).catch(() => {});
   } catch (err) {}
   renderCards();
   if (currentGame && currentGame.id === id) renderTheatreStars();
@@ -2775,13 +2773,7 @@ function resetAllVotes() {
     recentVoteId = null;
     try {
       localStorage.removeItem('dt_steam_votes_v3');
-      if (CLOUD_SYNC_URL) {
-        fetch(`${CLOUD_SYNC_URL}?key=${SHARED_KV_KEY}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({})
-        }).catch(() => {});
-      }
+      writeSharedState(SHARED_KV_KEY, {}).catch(() => {});
     } catch (e) {}
     renderCards();
     if (currentGame) renderTheatreStars();
@@ -3010,7 +3002,5 @@ function buildCardElement(item, isFocusCard) {
 
 renderSubSelect();
 renderInFocusBanner();
-renderCards();
-document.querySelectorAll('.star').forEach(el => el.innerHTML = '&#9733;');
-</script>
+  </script>
 </body></html>
